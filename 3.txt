@@ -1,45 +1,81 @@
 Experiment 5 — Network Forensics: Simulated APT (Lab 5)
 
-# Terminal 1
+# Terminal 1 — Network discovery and setup
 ip -brief addr
 mkdir -p ~/apt_lab && cd ~/apt_lab
+
+# Identify Host-Only subnet
+ip -4 addr show eth1
+
+# Discover devices on Host-Only network
 nmap -sn 192.168.56.0/24
-nmap -sS -sV -Pn -T4 192.168.56.100
-hydra -l msfadmin -P /usr/share/wordlists/fasttrack.txt ssh://192.168.56.100 -t 4
 
+# Set verified target IP after discovery
+TARGET_IP=192.168.56.100
+
+# Scan target services (only an authorized lab target)
+sudo nmap -sS -sV -Pn -T4 "$TARGET_IP"
+
+# SSH authentication assessment (only an authorized test account)
+hydra -l msfadmin -P /usr/share/wordlists/fasttrack.txt \
+  ssh://"$TARGET_IP" -t 4
+
+# Create local HTTP webroot
 mkdir -p ~/apt_lab/webroot
-nano ~/apt_lab/webroot/index.php
-<!-- APT Lab target page - start -->
-<h1>Lab Target</h1>
-<!-- APT Lab target page - end -->
+echo "<h1>Lab Target</h1>" > ~/apt_lab/webroot/index.html
 
+# Start local HTTP server
 cd ~/apt_lab/webroot
 python3 -m http.server 8080 &
 
-# Terminal 2
+# Terminal 2 — Network traffic capture
 cd ~/apt_lab
 sudo tcpdump -i any -s 0 -w apt_capture.pcap -v
 
-# Terminal 3
+# Terminal 3 — Check local services
 nmap -sS -sV -Pn -p 22,80,443,8080 127.0.0.1
-nano /tmp/exfil_test.txt
-# APT Lab exfiltration test data - start
-CONFIDENTIAL LAB DATA_12345
-# APT Lab exfiltration test data - end
 
-curl -X POST -F "file=@/tmp/exfil_test.txt" http://127.0.0.1:8080/upload
+# Create simulated forensic test data
+echo "CONFIDENTIAL_LAB_DATA_12345" > /tmp/exfil_test.txt
+
+# Test HTTP request capture
+curl -I http://127.0.0.1:8080/
+
+# Simulate POST request
+curl -X POST -F "file=@/tmp/exfil_test.txt" \
+  http://127.0.0.1:8080/upload
+
+# Stop local HTTP server
 pkill -f "http.server 8080"
-# Terminal 2 — Ctrl+C to stop tcpdump
 
-# Terminal 3
+# Terminal 2 — Stop packet capture
+# Press Ctrl+C
+
+# Terminal 3 — Extract packet timeline
 tshark -r ~/apt_lab/apt_capture.pcap -t ad -T fields \
-  -e frame.time -e ip.src -e ip.dst -e _ws.col.Protocol -e _ws.col.Info > ~/apt_lab/timeline_raw.txt
-tshark -r ~/apt_lab/apt_capture.pcap -Y "http.request" -t ad -T fields \
-  -e frame.time -e ip.src -e ip.dst -e http.request.method -e http.request.uri -e http.user_agent
+  -e frame.time -e ip.src -e ip.dst \
+  -e _ws.col.Protocol -e _ws.col.Info \
+  > ~/apt_lab/timeline_raw.txt
 
+# Extract HTTP requests
+tshark -r ~/apt_lab/apt_capture.pcap \
+  -Y "http.request" -t ad -T fields \
+  -e frame.time -e ip.src -e ip.dst \
+  -e http.request.method -e http.request.uri \
+  -e http.user_agent
+
+# Open Wireshark
 wireshark ~/apt_lab/apt_capture.pcap &
-unzip /tmp/nm.zip -d ~/apt_lab/NetworkMiner
-# Open NetworkMiner.exe and load ~/apt_lab/apt_capture.pcap
 
-sudo snort -q -k none -c /etc/snort/snort.lua -R ~/apt_lab/local_apt.rules \
-  -r ~/apt_lab/apt_capture_eth.pcap -A alert_fast
+# Extract NetworkMiner (after downloading nm.zip)
+unzip /tmp/nm.zip -d ~/apt_lab/NetworkMiner
+
+# NetworkMiner GUI
+# Open NetworkMiner and load apt_capture.pcap
+
+# Snort analysis
+# Requires local_apt.rules and a compatible Ethernet-format PCAP.
+sudo snort -q -k none -c /etc/snort/snort.lua \
+  -R ~/apt_lab/local_apt.rules \
+  -r ~/apt_lab/apt_capture_eth.pcap \
+  -A alert_fast

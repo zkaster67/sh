@@ -1,40 +1,44 @@
 Experiment 4 — IDS: Snort 3 + Wireshark (verified)
 
-# Terminal 1
-snort -V | head -n 5
-mkdir -p ~/ids-lab && cd ~/ids-lab
-
-nano ~/ids-lab/local.rules
+# Terminal 1 — rule setup, validation, live IDS
+mkdir -p ~/ids-lab
+cd ~/ids-lab
+nano local.rules
 # Rule file content:
-# IDS Lab local rules - start
-alert icmp any any -> 127.0.0.1 any (msg:"IDS Lab - Repeated ICMP echo requests"; itype:8; detection_filter:track by_src, count 5, seconds 10; sid:1000001; rev:1;)
-# IDS Lab local rules - end
+alert icmp any any -> 127.0.0.1 any (
+msg:"IDS Lab - Repeated ICMP echo requests";
+itype:8;
+detection_filter:track by_src, count 5, seconds 10;
+sid:1000001;
+rev:1;
+)
 
-sudo snort -T -c /etc/snort/snort.lua -R ~/ids-lab/local.rules
-sudo snort -c /etc/snort/snort.lua -R ~/ids-lab/local.rules -i lo -A alert_fast
+cat local.rules
+CONF=$(find /etc /usr/local/etc -name snort.lua 2>/dev/null | head -n 1)
+echo "$CONF"
+# After confirming the configuration path is displayed:
+sudo snort -T -c "$CONF" -R "$PWD/local.rules"
+sudo snort -c "$CONF" -R "$PWD/local.rules" -i lo -A alert_fast
+# Leave running
 
-# Terminal 2
+# Terminal 2 — capturing network traffic
 cd ~/ids-lab
-CAP="ids-video-$(date +%Y%m%d-%H%M%S).pcap"; echo "$CAP"
-sudo tcpdump -i lo -nn -U -w "$CAP" icmp
+sudo tcpdump -i lo -nn -U -w ids-test.pcap icmp
+# Leave running
 
-# Terminal 3
+# Terminal 3 — normal traffic (within threshold)
 ping -c 5 -i 0.5 127.0.0.1
+# Expected: 5 ICMP echo requests; no alert
+
+# Terminal 3 — suspicious traffic (exceeds threshold)
 sleep 12
 ping -c 8 -i 0.5 127.0.0.1
-sleep 12
-ping -c 8 -i 0.5 127.0.0.1
+# Expected: alerts on 6th–8th request (3 alerts)
 
-# Stop Terminal 2 and Terminal 1 with Ctrl+C
-
-# Terminal 3 — offline replay
-cd ~/ids-lab
-CAP=$(ls -t ~/ids-lab/ids-video-*.pcap | head -n 1); echo "$CAP"
-sudo snort -q -c /etc/snort/snort.lua -R ~/ids-lab/local.rules -r "$CAP" -A alert_fast
+# Terminal 2 — Ctrl+C to stop tcpdump
+# Terminal 1 — Ctrl+C to stop Snort
 
 # Terminal 3 — Wireshark
-wireshark "$CAP"
+cd ~/ids-lab
+wireshark ids-test.pcap
 # Filters: icmp | icmp.type == 8 | icmp.type == 0
-# Original replay: frame.number == 21 || frame.number == 22 (first alerted request + reply)
-
-# Expected: 5/8/8 replies; 3 alerts per -c 8 ping (6 total); 42 packets captured; replay shows six alerts (SID 1:1000001:1)

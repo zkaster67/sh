@@ -1,0 +1,40 @@
+Experiment 4 — IDS: Snort 3 + Wireshark (verified)
+
+# Terminal 1
+snort -V | head -n 5
+mkdir -p ~/ids-lab && cd ~/ids-lab
+
+nano ~/ids-lab/local.rules
+# Rule file content:
+# IDS Lab local rules - start
+alert icmp any any -> 127.0.0.1 any (msg:"IDS Lab - Repeated ICMP echo requests"; itype:8; detection_filter:track by_src, count 5, seconds 10; sid:1000001; rev:1;)
+# IDS Lab local rules - end
+
+sudo snort -T -c /etc/snort/snort.lua -R ~/ids-lab/local.rules
+sudo snort -c /etc/snort/snort.lua -R ~/ids-lab/local.rules -i lo -A alert_fast
+
+# Terminal 2
+cd ~/ids-lab
+CAP="ids-video-$(date +%Y%m%d-%H%M%S).pcap"; echo "$CAP"
+sudo tcpdump -i lo -nn -U -w "$CAP" icmp
+
+# Terminal 3
+ping -c 5 -i 0.5 127.0.0.1
+sleep 12
+ping -c 8 -i 0.5 127.0.0.1
+sleep 12
+ping -c 8 -i 0.5 127.0.0.1
+
+# Stop Terminal 2 and Terminal 1 with Ctrl+C
+
+# Terminal 3 — offline replay
+cd ~/ids-lab
+CAP=$(ls -t ~/ids-lab/ids-video-*.pcap | head -n 1); echo "$CAP"
+sudo snort -q -c /etc/snort/snort.lua -R ~/ids-lab/local.rules -r "$CAP" -A alert_fast
+
+# Terminal 3 — Wireshark
+wireshark "$CAP"
+# Filters: icmp | icmp.type == 8 | icmp.type == 0
+# Original replay: frame.number == 21 || frame.number == 22 (first alerted request + reply)
+
+# Expected: 5/8/8 replies; 3 alerts per -c 8 ping (6 total); 42 packets captured; replay shows six alerts (SID 1:1000001:1)

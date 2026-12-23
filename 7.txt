@@ -1,0 +1,65 @@
+Experiment 9 — IoT Information: Shodan API (Lab 9)
+
+# Shodan web: search port:80
+
+# Step 1 — Setup
+python3 --version
+mkdir -p ~/shodan_lab
+cd ~/shodan_lab
+python3 -m venv venv
+source venv/bin/activate
+pip install shodan
+pip show shodan
+python3 -c "import shodan; print('Shodan installed successfully')"
+
+# Step 2 — API + CIDR
+nano shodan_scan.py
+# Code:
+# Lab 9 shodan_scan.py - start
+import csv
+import shodan
+from getpass import getpass
+
+api = shodan.Shodan(getpass("Enter Shodan API key: "))
+query = input("Enter query (e.g., port:23 or net:x.x.x.x/24): ")
+
+RECS = {
+    21: ("High", "Replace FTP with SFTP"),
+    23: ("High", "Disable Telnet and use SSH"),
+    80: ("Medium", "Enable HTTPS"),
+}
+
+results = api.search(query)
+print(f"Total found: {results['total']}")
+
+with open("shodan_report.csv", "w", newline="") as f:
+    writer = csv.writer(f)
+    writer.writerow(["IP", "Port", "Hostnames", "Organization", "Product", "Vulns", "Severity", "Recommendation", "Data"])
+    for r in results["matches"][:10]:
+        port = r.get("port")
+        hostnames = ", ".join(r.get("hostnames", [])) or "None"
+        org = r.get("org", "N/A")
+        data = r.get("data", "").strip().replace("\n", " ")[:200]
+        sev, rec = RECS.get(port, ("Low", "Review service configuration"))
+        vulns = ", ".join(r.get("vulns", [])) or "None"
+
+        print(f"IP: {r['ip_str']} | Port: {port} | Org: {org}")
+        print(f"Hostnames: {hostnames}")
+        print(f"Data: {data}")
+        print(f"Severity: {sev} | Vulns: {vulns} | Rec: {rec}")
+        print("-" * 50)
+
+        writer.writerow([r["ip_str"], port, hostnames, org, r.get("product", "N/A"), vulns, sev, rec, data])
+
+print("Saved to shodan_report.csv")
+# Lab 9 shodan_scan.py - end
+
+# Run
+python3 shodan_scan.py
+# Enter Shodan API key: [paste key]
+# Enter query (e.g., port:23 or net:x.x.x.x/24): port:23
+
+# Optional CIDR lookup (edit script with nano, then run again)
+python3 shodan_scan.py
+# Enter query: net:10.0.0.8/24
+# Expected: Total found: 0 (Shodan indexes public services); Saved to shodan_report.csv

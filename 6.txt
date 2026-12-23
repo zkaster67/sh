@@ -1,0 +1,205 @@
+Experiment 8 — Malware Analysis: strace + PentBox + PCAP (Lab 8)
+
+# Part 1 — Environment preparation
+# Terminal 3 — Step 1
+cd ~/Desktop/malware
+strace --version
+python3 --version
+tcpdump --version
+tshark --version
+
+# Terminal 1 — Step 2 (keep running; do not close this terminal)
+cd ~/Desktop/malware
+python3 -m http.server 9090 --bind 127.0.0.1
+
+# Part 2 — Malware simulation
+# Terminal 3 — Step 3
+cd ~/Desktop/malware
+nano sim_malware.py
+# Code:
+from pathlib import Path
+import urllib.request
+
+Path(".sys_cache_lab").write_text("Lab simulation")
+
+Path("cron_persistence_sim").write_text(
+    "# Simulation only: @reboot indicator"
+)
+
+try:
+    response = urllib.request.urlopen(
+        "http://127.0.0.1:9090/", timeout=3
+    )
+    print("HTTP status:", response.status)
+except Exception as e:
+    print(e)
+
+print("Simulation completed")
+
+# Save using Ctrl+O, Enter, Ctrl+X
+sha256sum sim_malware.py
+cat sim_malware.py
+
+# Terminal 3 — Step 4
+strace -f -e trace=file,network -o behavior_trace.log python3 sim_malware.py
+ls -lah
+grep "sys_cache_lab" behavior_trace.log
+grep "cron_persistence_sim" behavior_trace.log
+grep "connect(" behavior_trace.log
+
+# Part 3 — DNS packet capture
+# Terminal 2 — Step 5 (keep running)
+cd ~/Desktop/malware
+sudo tcpdump -i any -s 0 -w dns_capture.pcap 'port 53'
+
+# Terminal 3 — Step 6
+cd ~/Desktop/malware
+dig @8.8.8.8 example.com
+
+# Terminal 2 — Step 7
+# Press Ctrl+C to stop capture
+
+# Terminal 3 — Step 8
+cd ~/Desktop/malware
+ls -lh dns_capture.pcap
+tshark -r dns_capture.pcap -Y "dns" -T fields \
+-e frame.number \
+-e frame.time \
+-e ip.src \
+-e ip.dst \
+-e dns.qry.name \
+-e dns.flags.response \
+-e dns.a
+
+# Part 4 — Initial HTTP capture
+# Terminal 2 — Step 9
+cd ~/Desktop/malware
+sudo tcpdump -i lo -s 0 -w malware_capture.pcap 'tcp port 9090'
+
+# Terminal 3 — Step 10
+cd ~/Desktop/malware
+python3 sim_malware.py
+
+# Terminal 2 — Step 11
+# Press Ctrl+C to stop capture
+
+# Terminal 3 — Step 12
+tshark -r malware_capture.pcap -Y "http.request" -T fields \
+-e frame.number \
+-e frame.time \
+-e ip.src \
+-e ip.dst \
+-e http.request.method \
+-e http.request.uri \
+-e http.user_agent
+
+# Part 5 — Periodic HTTP requests
+# Terminal 2 — Step 13
+cd ~/Desktop/malware
+sudo tcpdump -i lo -s 0 -w periodic_capture.pcap 'tcp port 9090'
+
+# Terminal 3 — Step 14
+cd ~/Desktop/malware
+for i in {1..4}; do curl http://127.0.0.1:9090/; sleep 4; done
+
+# Terminal 2 — Step 15
+# Press Ctrl+C to stop capture
+
+# Terminal 3 — Step 16
+tshark -r periodic_capture.pcap -Y "http.request" -T fields \
+-e frame.number \
+-e frame.time_relative \
+-e ip.src \
+-e ip.dst \
+-e http.request.method \
+-e http.request.uri
+
+# Part 6 — HTTP POST request
+# Terminal 2 — Step 17
+cd ~/Desktop/malware
+sudo tcpdump -i lo -s 0 -w post_capture.pcap 'tcp port 9090'
+
+# Terminal 3 — Step 18
+curl -X POST -d "message=HelloLab" http://127.0.0.1:9090/
+# Expected response: HTTP 501
+
+# Terminal 2 — Step 19
+# Press Ctrl+C to stop capture
+
+# Terminal 3 — Step 20
+wireshark post_capture.pcap &
+# Apply Wireshark display filter: http.request.method == "POST"
+# Right-click the packet and select: Follow → TCP Stream
+
+# Part 7 — Merge all packet captures
+# Terminal 3 — Step 21
+cd ~/Desktop/malware
+ls -lh *.pcap*
+# Expected: malware_capture.pcap, dns_capture.pcap, periodic_capture.pcap, post_capture.pcap
+
+# Step 22 — Merge the first three captures
+mergecap -w combined_capture.pcapng \
+malware_capture.pcap \
+dns_capture.pcap \
+periodic_capture.pcap
+tshark -r combined_capture.pcapng \
+-Y "dns or http.request" -T fields \
+-e frame.number \
+-e frame.time \
+-e ip.src \
+-e ip.dst \
+-e dns.qry.name \
+-e http.request.method \
+-e http.request.uri \
+-e http.user_agent
+
+# Step 23 — Merge all four captures
+mergecap -w final_capture.pcapng \
+malware_capture.pcap \
+dns_capture.pcap \
+periodic_capture.pcap \
+post_capture.pcap
+tshark -r final_capture.pcapng \
+-Y "dns or http.request" -T fields \
+-e frame.number \
+-e frame.time \
+-e ip.src \
+-e ip.dst \
+-e dns.qry.name \
+-e http.request.method \
+-e http.request.uri \
+-e http.user_agent
+
+wireshark final_capture.pcapng &
+# Apply filter: dns or http.request
+
+# Part 8 — PentBox honeypot
+# Terminal 4 — Step 24
+cd ~/Desktop/PentBox/pentbox-1.8
+
+# Step 25
+ruby --version
+# If missing:
+sudo apt update
+sudo apt install ruby -y
+
+# Step 26
+./pentbox.rb
+# Select: 2 → Network tools, 3 → Honeypot, 1 → Fast Auto Configuration
+# Expected: HONEYPOT ACTIVATED ON PORT 80
+# Keep it running while testing the honeypot
+
+# Final directory structure: ~/Desktop/malware should contain:
+# malware/
+# ├── sim_malware.py
+# ├── behavior_trace.log
+# ├── .sys_cache_lab
+# ├── cron_persistence_sim
+# │
+# ├── malware_capture.pcap
+# ├── dns_capture.pcap
+# ├── periodic_capture.pcap
+# ├── post_capture.pcap
+# │
+# ├── combined_capture.pcapng
+# └── final_capture.pcapng

